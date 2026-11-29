@@ -6,14 +6,15 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.fbus.common.*;
 import vn.fbus.planning.*;
 import vn.fbus.semester.SemesterService;
+import vn.fbus.academic.AcademicCalendarService;
 import java.time.*;
 import java.util.*;
 import static vn.fbus.common.ApiException.require;
 
 @Service
 public class WishlistService {
-    private final SemesterService semesters;private final JdbcTemplate jdbc; private final Database db; private final TravelSchedule schedule; private final Clock clock;
-    public WishlistService(JdbcTemplate jdbc,Database db,TravelSchedule schedule,Clock clock,SemesterService semesters) { this.semesters=semesters;this.jdbc=jdbc;this.db=db;this.schedule=schedule;this.clock=clock; }
+    private final AcademicCalendarService academic;private final SemesterService semesters;private final JdbcTemplate jdbc; private final Database db; private final TravelSchedule schedule; private final Clock clock;
+    public WishlistService(JdbcTemplate jdbc,Database db,TravelSchedule schedule,Clock clock,SemesterService semesters,AcademicCalendarService academic) { this.academic=academic;this.semesters=semesters;this.jdbc=jdbc;this.db=db;this.schedule=schedule;this.clock=clock; }
     private static final String VIEW="""
         SELECT w.*,r.name AS route_name,bs.name AS boarding_stop,als.name AS alighting_stop,u.full_name,u.email
         FROM trip_wishlist w JOIN route r ON r.id=w.route_id JOIN stop bs ON bs.id=w.boarding_stop_id
@@ -45,7 +46,8 @@ public class WishlistService {
     public JoinOutcome joinForPlan(long user,ScheduleContracts.WishlistInput input) { return attempt(user,input); }
     private JoinOutcome attempt(long user,ScheduleContracts.WishlistInput input) {
         require(!input.date().isBefore(LocalDate.now(clock)),400,"Không đăng ký wishlist cho ngày đã qua.");
-        schedule.lockUser(user);var semester=semesters.forDate(input.date()); schedule.interval(input.routeId(),input.boardingStopId(),input.alightingStopId());
+        schedule.lockUser(user);var semester=semesters.forDate(input.date());
+        require(academic.supports(semester.semesterId(),input.date(),input.slot()),400,"Ngày này không có khung học đã chọn."); schedule.interval(input.routeId(),input.boardingStopId(),input.alightingStopId());
         var previous=jdbc.queryForList("SELECT id FROM trip_wishlist WHERE user_id=? AND route_id=? AND travel_date=? AND slot=?",Long.class,user,input.routeId(),input.date(),input.slot());
         if(!previous.isEmpty()) {
             var old=one(user,previous.getFirst());

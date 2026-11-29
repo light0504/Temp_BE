@@ -31,14 +31,14 @@ public final class Contracts {
         BookingOpeningLead bookingOpeningLead();
     }
     public record NewTrip(@NotNull @Positive Long routeId, @Positive Long vehicleId,
-                          @NotNull LocalDate date, @NotNull LocalTime time, @NotNull @Min(1) @Max(6) Integer slot,
+                          @NotNull LocalDate date, @NotNull @Min(1) @Max(6) Integer slot,
                           @Size(max=30) String vehicle, @Min(1) @Max(100) Integer capacity,
                           @Positive Long driverId, @Size(max=150) String driver,
                           @Valid BookingOpening bookingOpening,
                           @Valid BookingOpeningLead bookingOpeningLead, @Positive Long semesterId) implements TripBooking {}
     public record BatchTrips(@NotNull @Positive Long routeId, @Positive Long vehicleId,
                              @NotNull @Size(min=1,max=90) List<@NotNull LocalDate> dates,
-                             @NotNull LocalTime time, @NotNull @Min(1) @Max(6) Integer slot,
+                             @NotNull @Min(1) @Max(6) Integer slot,
                              @Size(max=30) String vehicle, @Min(1) @Max(100) Integer capacity,
                              @Positive Long driverId, @Size(max=150) String driver,
                              @Valid BookingOpening bookingOpening,

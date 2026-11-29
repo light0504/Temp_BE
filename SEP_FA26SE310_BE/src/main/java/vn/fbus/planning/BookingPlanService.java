@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.fbus.booking.*;
 import vn.fbus.wishlist.WishlistService;
 import vn.fbus.semester.SemesterService;
+import vn.fbus.academic.AcademicCalendarService;
 import vn.fbus.common.*;
 import vn.fbus.transport.TransportRepository.*;
 import java.time.*;
@@ -17,9 +18,9 @@ import static vn.fbus.common.ApiException.require;
 public class BookingPlanService {
     private record Plan(long id,long user,long route,long boarding,long alighting,int slot,LocalDate from,LocalDate to,String weekdays,String key,String status,boolean wishlistMissingTrips) {}
     private record Choice(LocalDate date,String status,TravelSchedule.Candidate candidate) {}
-    private final SemesterService semesters;private final JdbcTemplate jdbc;private final Database db;private final TravelSchedule schedule;
+    private final AcademicCalendarService academic;private final SemesterService semesters;private final JdbcTemplate jdbc;private final Database db;private final TravelSchedule schedule;
     private final BookingService bookings;private final Clock clock;private final WishlistService wishlists;
-    public BookingPlanService(JdbcTemplate jdbc,Database db,TravelSchedule schedule,BookingService bookings,Clock clock,WishlistService wishlists,SemesterService semesters){this.semesters=semesters;this.jdbc=jdbc;this.db=db;this.schedule=schedule;this.bookings=bookings;this.clock=clock;this.wishlists=wishlists;}
+    public BookingPlanService(JdbcTemplate jdbc,Database db,TravelSchedule schedule,BookingService bookings,Clock clock,WishlistService wishlists,SemesterService semesters,AcademicCalendarService academic){this.academic=academic;this.semesters=semesters;this.jdbc=jdbc;this.db=db;this.schedule=schedule;this.bookings=bookings;this.clock=clock;this.wishlists=wishlists;}
     private void lecturer(long user){require("LECTURER".equals(jdbc.queryForObject("SELECT role FROM app_user WHERE id=?",String.class,user)),403,"Chỉ giảng viên được đặt lịch dài hạn.");}
     private String daysKey(List<Integer> days){return days.stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));}
     private List<LocalDate> dates(ScheduleContracts.PlanInput input){
@@ -33,8 +34,9 @@ public class BookingPlanService {
     private Plan plan(long user,long id){
         return jdbc.query("SELECT * FROM booking_plan WHERE id=? AND user_id=?",(rs,n)->new Plan(rs.getLong("id"),rs.getLong("user_id"),rs.getLong("route_id"),rs.getLong("boarding_stop_id"),rs.getLong("alighting_stop_id"),rs.getInt("slot"),rs.getObject("start_date",LocalDate.class),rs.getObject("end_date",LocalDate.class),rs.getString("weekdays"),rs.getString("request_key"),rs.getString("status"),rs.getBoolean("wishlist_missing_trips")),id,user).stream().findFirst().orElseThrow(()->new ApiException(404,"Không tìm thấy lịch dài hạn."));
     }
-    private Choice choose(long user,List<TripRow> trips,LocalDate date,long boarding,long alighting){
+    private Choice choose(long user,List<TripRow> trips,LocalDate date,long boarding,long alighting,int slot){
         if(date.isBefore(LocalDate.now(clock)))return new Choice(date,"PAST",null);
+        if(!academic.supports(semesters.forDate(date).semesterId(),date,slot))return new Choice(date,"UNAVAILABLE",null);
         var choices=schedule.candidates(trips,date,boarding,alighting);
         if(choices.stream().anyMatch(c->schedule.booked(user,c.trip().id())))return new Choice(date,"ALREADY_BOOKED",null);
         var available=choices.stream().filter(c->c.available()>0).findFirst();
@@ -51,7 +53,7 @@ public class BookingPlanService {
     public Map<String,Object> preview(long user,ScheduleContracts.PlanInput input){
         lecturer(user);var dates=dates(input);schedule.interval(input.routeId(),input.boardingStopId(),input.alightingStopId());
         var trips=schedule.trips(input.routeId(),input.slot(),input.startDate(),input.endDate(),false);
-        var days=dates.stream().map(date->previewDay(choose(user,trips,date,input.boardingStopId(),input.alightingStopId()))).toList();
+        var days=dates.stream().map(date->previewDay(choose(user,trips,date,input.boardingStopId(),input.alightingStopId(),input.slot()))).toList();
         return Map.of("days",days,"totalDates",days.size(),"availableCount",days.stream().filter(d->d.get("status").equals("AVAILABLE")).count());
     }
     @Transactional
@@ -65,7 +67,7 @@ public class BookingPlanService {
         var dates=dates(input);schedule.interval(input.routeId(),input.boardingStopId(),input.alightingStopId());
         var trips=schedule.trips(input.routeId(),input.slot(),input.startDate(),input.endDate(),true);
         long id=db.insert("INSERT INTO booking_plan(user_id,route_id,boarding_stop_id,alighting_stop_id,slot,start_date,end_date,weekdays,request_key,created_at,wishlist_missing_trips,semester_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",user,input.routeId(),input.boardingStopId(),input.alightingStopId(),input.slot(),input.startDate(),input.endDate(),daysKey(input.weekdays()),input.idempotencyKey(),LocalDateTime.now(clock),input.wishlistMissingTrips(),semesters.forDate(input.startDate()).semesterId());
-        for(var date:dates){jdbc.update("INSERT INTO booking_plan_day(plan_id,travel_date,status) VALUES (?,?,'NO_TRIP')",id,date);var choice=choose(user,trips,date,input.boardingStopId(),input.alightingStopId());saveDay(user,id,choice);
+        for(var date:dates){jdbc.update("INSERT INTO booking_plan_day(plan_id,travel_date,status) VALUES (?,?,'NO_TRIP')",id,date);var choice=choose(user,trips,date,input.boardingStopId(),input.alightingStopId(),input.slot());saveDay(user,id,choice);
             if(input.wishlistMissingTrips() && choice.status().equals("NO_TRIP")){
                 var outcome=wishlists.joinForPlan(user,new ScheduleContracts.WishlistInput(input.routeId(),input.boardingStopId(),input.alightingStopId(),date,input.slot()));
                 jdbc.update("UPDATE booking_plan_day SET wishlist_id=?,wishlist_created=?,wishlist_note=? WHERE plan_id=? AND travel_date=?",outcome.wishlistId(),outcome.created(),outcome.note().isEmpty()?null:outcome.note(),id,date);
@@ -87,7 +89,7 @@ public class BookingPlanService {
         lecturer(user);schedule.lockUser(user);var plan=plan(user,id);require(plan.status().equals("ACTIVE"),409,"Lịch đã hủy.");
         var trips=schedule.trips(plan.route(),plan.slot(),plan.from(),plan.to(),true);
         var dates=jdbc.queryForList("SELECT travel_date FROM booking_plan_day WHERE plan_id=? AND booking_id IS NULL AND status<>'CANCELLED' AND travel_date>=? ORDER BY travel_date",LocalDate.class,id,LocalDate.now(clock));
-        for(var date:dates)saveDay(user,id,choose(user,trips,date,plan.boarding(),plan.alighting()));return view(user,id);
+        for(var date:dates)saveDay(user,id,choose(user,trips,date,plan.boarding(),plan.alighting(),plan.slot()));return view(user,id);
     }
     @Transactional
     public Map<String,Object> cancel(long user,long id){

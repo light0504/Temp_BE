@@ -39,7 +39,7 @@ Ngoại trừ ADMIN, tài khoản phải có email và vai trò tương ứng tr
 
 ID ví dụ phải thay bằng ID thật. Ít nhất 2, tối đa 30 điểm dừng không trùng nhau; offset đầu bằng 0, tăng dần, tối đa 1440 phút. Tuyến có hướng; chiều ngược tạo tuyến riêng. `GET /admin/routes` trả mảng `{ routeId, routeCode, name, stops: [{ stopId, stopCode, name, address, offsetMinutes }] }`.
 
-`POST /admin/trips`: `{ routeId, vehicleId: null, vehicle: "51B-123.45", capacity: 45, driver: "Nguyễn Văn A", driverId: null, date: "YYYY-MM-DD", time: "HH:mm", slot: 1 }`.
+`POST /admin/trips`: `{ routeId, vehicleId: null, vehicle: "51B-123.45", capacity: 45, driver: "Nguyễn Văn A", driverId: null, date: "YYYY-MM-DD", slot: 1 }`.
 
 `POST /admin/trips/batch`: cùng thông tin xe/nhân sự như tạo một chuyến, thay `date` bằng `dates: ["YYYY-MM-DD", "YYYY-MM-DD"]`. Từ 1 đến 90 ngày khác nhau. Một transaction cho toàn bộ danh sách: ngày không hợp lệ hoặc trùng lịch sẽ rollback cả lần tạo. Response là mảng Trip đã tạo. Nếu mất kết nối, tải lại lịch để đối chiếu trước khi tạo lại.
 
@@ -249,3 +249,20 @@ POST /lecturer/booking-plans/preview, POST /lecturer/booking-plans và PUT /lect
 ## Hai ứng dụng mobile
 
 Fbus Passenger dành cho STUDENT và LECTURER. Fbus Driver dành cho DRIVER. Vai trò cũ đã ngừng đăng nhập, refresh và truy cập API. Các bản ghi tài khoản, phân công và báo cáo cũ được giữ để tra cứu. Các API xe và chuyến hiện chỉ phân công tài xế.
+
+
+## Lịch học và giờ xe tự tính V19
+
+- `GET /academic-calendar?date=YYYY-MM-DD&semesterId=...`: người dùng đăng nhập; semesterId tùy chọn. Trả `{date,week,phase,slots:[{slot,label,startsAt,endsAt,lessonSlots}]}`. Tuần tính từ ngày bắt đầu học kỳ, mỗi 7 ngày; ngày 0–83 thuộc 12 tuần đầu.
+- `GET /academic-calendar/range?semesterId=...&from=...&to=...`: tối đa 367 ngày bao gồm hai đầu; ngày ngoài học kỳ có `slots:[]`.
+- `GET /admin/academic-calendar`: cấu hình chung và hai bộ khung học.
+- `PUT /admin/academic-calendar`: `{arrivalBufferMinutes:15}`, từ 0 đến 180; chỉ admin. Cấu hình áp dụng cho chuyến tạo mới, không sửa giờ chuyến hoặc vé đã có.
+- `GET /admin/trips/preview?semesterId=...&routeId=...&slot=...&dates=2030-03-25,2030-03-26`: xem trước tối đa 90 ngày; trả thời gian học, khởi hành, đến trường cho từng ngày.
+
+12 tuần đầu có bốn khung: 07:00–09:15, 09:30–11:45, 12:30–14:45, 15:00–17:15. Từ tuần 13 có sáu tiết 90 phút bắt đầu 07:00, 08:30, 10:00, 12:30, 14:00, 15:30; xe dùng ba khung ghép 1–2, 3–4, 5–6. Mã `slot` vận chuyển của ba khung lần lượt là 1, 2, 3; `lessonSlots` và `label` xác định các tiết gốc. Khung 3–4 bao gồm giờ nghỉ trưa.
+
+POST `/admin/trips`, `/admin/trips/batch`, `/admin/trips/recurring` không cần và không sử dụng trường `time` do client gửi. Backend tính cho từng ngày: **giờ xuất phát = giờ bắt đầu khung học − thời gian tuyến − khoảng đệm chung**. Thời gian tuyến hiện lấy `offsetMinutes` của điểm cuối; đây là dữ liệu cấu hình tạm thời trước module đo quãng đường/thời gian thực tế. Khoảng đệm mặc định 15 phút. Không cho giờ xuất phát lùi sang ngày trước hoặc nằm trong quá khứ.
+
+DTO chuyến có thêm `slotLabel`, `classStartsAt`, `classEndsAt`; giá trị được lưu cùng chuyến. Chuyến cũ giữ nguyên dữ liệu, các trường mới có thể null. API vẫn đọc được các slot cũ để bảo toàn lịch sử. Chuyến mới/wishlist phải chọn khung hợp lệ của ngày. Batch sai một ngày rollback toàn bộ. Lịch lặp tính lại giờ theo từng ngày, bỏ ngày không có khung đó; không dùng một giờ chung cho cả học kỳ. Giờ mở đặt chỗ tương đối được tính từ giờ xuất phát đã xác định.
+
+Giảng viên đặt dài hạn vẫn bỏ qua mốc mở đặt chỗ. Ngày không có khung học tương ứng trả `UNAVAILABLE`, không tạo wishlist cho ngày đó. Các booking đã xác nhận giữ nguyên. Form admin chỉ có lựa chọn slot/ngày và bảng giờ xem trước, không có ô nhập giờ. Cấu hình khoảng đệm nằm ở **Học kỳ → Cấu hình giờ xe**.

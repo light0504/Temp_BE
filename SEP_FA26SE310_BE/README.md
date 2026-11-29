@@ -142,3 +142,10 @@ Student/lecturer mở QR ở Chỗ của tôi, mã tự đổi 30 giây và đư
 ## Giờ mở đặt chỗ theo nhóm
 
 Admin → Người dùng → Ưu tiên đặt chỗ: thêm email thủ công hoặc nhập Excel/tải mẫu. Có STAFF (giảng viên/nhân viên), STUDENT (sinh viên ưu tiên); email còn lại REGULAR. Khi tạo chuyến, bật Mở đặt chỗ theo nhóm ưu tiên và chọn ba mốc ngày giờ. Có thể sửa trong chi tiết chuyến trên lịch tuần. V9 giữ mốc trên trip/trip_recurrence; chuyến cũ không bị hạn chế khi chưa cấu hình. Lịch dài hạn theo kỳ của giảng viên được miễn giờ mở; đặt lẻ vẫn phải đúng giờ nhóm. Xem docs/API.md.
+
+
+## Lịch học và giờ xe
+
+Flyway V19 bổ sung cấu hình khoảng đệm chung và lưu giờ học cùng chuyến. Admin vào Học kỳ → Cấu hình giờ xe. Khi tạo chuyến chỉ chọn tuyến, xe, ngày và slot; giờ xuất phát được tính bằng giờ học trừ thời gian tuyến và khoảng đệm. 12 tuần đầu dùng 4 slot; từ tuần 13 dùng 3 khung xe tương ứng các cặp 1–2, 3–4, 5–6 của lịch 6 tiết. Xem chi tiết trong docs/API.md.
+
+Chạy kiểm tra lịch học: `mvn test`. Backend dùng ngày bắt đầu học kỳ làm mốc tuần, không tự thay giờ các chuyến đã tồn tại khi đổi cấu hình.
