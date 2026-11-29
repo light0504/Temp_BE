@@ -26,6 +26,7 @@ Mở **http://127.0.0.1:8095**. Đổi cổng bằng `-Port 8096`. Nhấn Ctrl+C
 - **Hành khách**: điểm từng người, giờ đăng ký, chặng, ghế được phân. Có thể thêm tối đa 30 yêu cầu và chạy lại.
 - **Chuyến xe**: xe, tài xế, giờ đến/sẵn sàng; bấm một chuyến xem việc dùng ghế trên hai chặng.
 - **Điểm ưu tiên**: sửa trọng số và khoảng mở đặt chỗ. Mặc định giảng viên/nhân viên 3, sinh viên ưu tiên 2, sinh viên 1. Đây là tham số thử nghiệm, chưa phải công thức đã được kiểm chứng.
+- **Sự cố** trong cấu hình: tỷ lệ trễ chuyến và hỏng hóc từ 0 đến 100%, trễ tối đa và thời gian sửa chữa. Mặc định hai tỷ lệ là 0%, trễ tối đa 15 phút, sửa chữa 60 phút.
 - **So sánh**: bốn phương pháp trên cùng dữ liệu và chính sách. Không mặc định kết luận Rolling Horizon tốt hơn.
 - Xuất toàn bộ kết quả JSON hoặc nhập cấu hình JSON để tái hiện điều kiện thí nghiệm. Giới hạn thời gian bộ giải có thể làm nghiệm khác nhau nhẹ theo máy; seed cố định bảo đảm dữ liệu nhu cầu giống nhau.
 
@@ -55,6 +56,18 @@ Chuyến trong khoảng cố định được xác nhận; nếu cần chạy r�
 - **Theo điểm — thử nghiệm**: điểm giảm dần, sau đó thời điểm đăng ký và mã yêu cầu tăng dần. Chỉ là thí nghiệm trong môi trường này.
 - Mỗi người yêu cầu một chỗ; không chọn ghế. Đã xác nhận thì không bị người ưu tiên cao hơn lấy chỗ.
 - Điểm không tự bảo đảm nhóm cao nhất luôn có tỷ lệ phục vụ cao nhất; thời gian mở, địa điểm, chặng, nguồn lực và thời điểm yêu cầu đều ảnh hưởng kết quả.
+
+### Trễ chuyến và hỏng hóc
+
+Mỗi lần chuẩn bị xác nhận một chuyến khả thi có một phép thử hỏng xe. Nếu xe hỏng, không tạo chuyến hay booking mới cho lần thử đó. Xe ở nguyên vị trí sẵn sàng gần nhất và bị khóa đến hết thời gian sửa. Yêu cầu chưa được xếp giữ nguyên để chu kỳ sau tìm nguồn lực khác. Đây là hỏng trước khi nhận hành khách, chưa mô phỏng xe hỏng giữa hành trình hoặc tự chuyển người đã có vé sang xe khác.
+
+Nếu không hỏng, chuyến có thể bị trễ khởi hành theo tỷ lệ cấu hình. Số phút trễ là số nguyên ngẫu nhiên từ 1 đến mức tối đa. Giờ khởi hành, đến nơi, đón từng điểm và sẵn sàng lượt sau đều lùi tương ứng. Khoảng trễ là chờ trước khởi hành, không cộng vào phút lái. Mốc mở đặt chỗ vẫn dựa trên giờ kế hoạch, không bị lùi theo giờ khởi hành thực tế. Chuyến đã xác nhận và chỗ đã phân không bị lấy lại.
+
+Sự cố được lấy mẫu tại bước chuẩn bị xác nhận lịch, chưa phải phát sinh bất ngờ giữa hành trình. Bộ giải chưa tối ưu xác suất hỏng hoặc trễ trực tiếp trong hàm mục tiêu; chu kỳ sau phản ứng với thời điểm xe sẵn sàng đã cập nhật. Kiểm tra hỏng có thể nằm tại thời điểm xe sẵn sàng sau chuyến trước trong khoảng xác nhận.
+
+Phép thử dùng hash ổn định theo seed, xe, slot, giờ kế hoạch và loại sự cố. Cùng một tình huống xe/chuyến có cùng kết quả giữa các phương pháp, không tiêu thụ bộ sinh ngẫu nhiên của nhu cầu. Số chuyến khác nhau dẫn tới số lần thử khác nhau. Tỷ lệ nhập là xác suất, không ép đúng tỷ lệ trên một mẫu ít chuyến; 0% tắt sự cố, 100% xảy ra ở mọi lần thử phù hợp. Hỏng được kiểm tra trước trễ; một lần hỏng không đồng thời tính là chuyến đã chạy bị trễ.
+
+Kết quả JSON và thí nghiệm CSV có số chuyến trễ, tỷ lệ trễ thực tế, phút trễ trung bình, số lần hỏng, số lần thử khởi hành, tỷ lệ hỏng thực tế và tổng phút sửa. Tỷ lệ trễ lấy mẫu trên chuyến đã xác nhận; tỷ lệ hỏng lấy mẫu trên chuyến đã xác nhận cộng lần hỏng trước chuyến. Khi mẫu số bằng 0, tỷ lệ là null. Trang So sánh hiển thị số chuyến trễ và lần hỏng; bảng Sự cố ghi thời điểm, xe, loại và thời gian kết thúc.
 
 ### Bốn phương pháp đối chứng
 
@@ -94,6 +107,6 @@ SeatChain_Simulation/
   requirements.txt / requirements.lock.txt
 ```
 
-Mở rộng nghiên cứu tiếp theo: ghép tài xế độc lập, ca nghỉ đầy đủ, thay đổi giờ chạy do sự cố, tối ưu đồng thời FIFO và phân ghế, nhiều ngày/học kỳ, GPS/giao thông thật, giao diện duyệt phương án và kiểm soát phiên bản như backend vận hành. Những phần này không được giả lập là đã có.
+Mở rộng nghiên cứu tiếp theo: ghép tài xế độc lập, ca nghỉ đầy đủ, sự cố giữa hành trình, tối ưu đồng thời FIFO và phân ghế, nhiều ngày/học kỳ, GPS/giao thông thật, giao diện duyệt phương án và kiểm soát phiên bản như backend vận hành. Những phần này không được giả lập là đã có.
 
 Nguồn kỹ thuật: [OR-Tools CP-SAT](https://developers.google.com/optimization/cp/cp_solver), [Rolling horizon cho vận chuyển thích ứng](https://arxiv.org/abs/2503.07812). Đây là mô hình triển khai thử nghiệm theo phương án đã thảo luận, chưa phải kết quả nghiên cứu đã được xác nhận.

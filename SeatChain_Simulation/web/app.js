@@ -2,7 +2,7 @@ import {$,escape as e,time,direction,roleNames,methodNames,table,download} from 
 import {routeMap,groupBars,slotChart} from './charts.js';
 
 let config, defaults, result=null, comparison=null, page=1, frameIndex=0, timer=null, job=null, busy=false;
-const fields=['seed','scenario','method','allocation','buses_hcm','buses_tu','seats','demand','travel_minutes','turnaround_minutes','max_delay','horizon_minutes','freeze_minutes','step_minutes','solver_seconds','buffer_percent','fairness_weight','stability_weight','trip_cost','deadhead_cost'];
+const fields=['seed','scenario','method','allocation','buses_hcm','buses_tu','seats','demand','travel_minutes','turnaround_minutes','max_delay','horizon_minutes','freeze_minutes','step_minutes','solver_seconds','buffer_percent','fairness_weight','stability_weight','trip_cost','deadhead_cost','delay_rate_percent','breakdown_rate_percent','delay_minutes_max','repair_minutes'];
 const clone=x=>structuredClone(x);
 
 function notice(message='') { $('notice').textContent=message; $('notice').hidden=!message; }
@@ -60,12 +60,12 @@ async function start(compare=false) {
 function render() {
   if(!result) return;
   const m=result.metrics;
-  $('metrics').innerHTML=[['Được xếp chỗ',m.served],['Chưa được phục vụ',m.unserved],['Chuyến xe',m.trips],['Sử dụng ghế theo chặng',m.utilization+'%']].map(([label,value])=>`<div class="metric"><span>${label}</span><strong>${value}</strong></div>`).join('');
+  $('metrics').innerHTML=[['Được xếp chỗ',m.served],['Chưa được phục vụ',m.unserved],['Chuyến xe',m.trips],['Sử dụng ghế theo chặng',m.utilization+'%'],['Chuyến trễ',m.delayed_trips],['Lần hỏng xe',m.breakdowns]].map(([label,value])=>`<div class="metric"><span>${label}</span><strong>${value}</strong></div>`).join('');
   $('audit').hidden=false; $('audit').textContent='✓ Ràng buộc hợp lệ';
   $('group-bars').classList.remove('empty'); $('group-bars').innerHTML=groupBars(m.groups);
   $('slot-chart').classList.remove('empty'); $('slot-chart').innerHTML=slotChart(result);
   $('timeline').max=result.frames.length-1; $('timeline').disabled=false; $('play-button').disabled=false; $('export-button').disabled=false;
-  renderFrame(); renderPassengers(); renderTrips(); renderPriority(); renderDecisions(); renderComparison();
+  renderFrame(); renderPassengers(); renderTrips(); renderPriority(); renderDecisions(); renderIncidents(); renderComparison();
 }
 function renderFrame() {
   if(!result) return;
@@ -91,7 +91,7 @@ function renderPassengers() {
 function renderTrips() {
   const filter=$('direction-filter').value,rows=(result?.trips||[]).filter(t=>!filter||t.direction===filter);
   $('trip-count').textContent=`${rows.length} chuyến`;
-  $('trip-table').innerHTML=table(['Khởi hành','Hành trình','Xe / Tài xế','Lượt khách','Sẵn sàng lượt sau'],rows.map(t=>`<tr class="clickable" data-trip="${e(t.id)}" tabindex="0"><td><strong>${time(t.departure)}</strong><small>Slot ${t.slot}</small></td><td><strong>${direction(t.direction)}</strong><small>Đến ${time(t.arrival)}${t.reposition?' · Có chạy rỗng':''}</small></td><td><strong>${t.bus_id}</strong><small>${t.driver_id}</small></td><td>${t.bookings.length}<small>${t.capacity} ghế / chặng</small></td><td>${time(t.ready)}</td></tr>`));
+  $('trip-table').innerHTML=table(['Khởi hành','Hành trình','Xe / Tài xế','Lượt khách','Trễ','Sẵn sàng lượt sau'],rows.map(t=>`<tr class="clickable" data-trip="${e(t.id)}" tabindex="0"><td><strong>${time(t.departure)}</strong><small>Slot ${t.slot}</small></td><td><strong>${direction(t.direction)}</strong><small>Đến ${time(t.arrival)}${t.reposition?' · Có chạy rỗng':''}</small></td><td><strong>${t.bus_id}</strong><small>${t.driver_id}</small></td><td>${t.bookings.length}<small>${t.capacity} ghế / chặng</small></td><td>${t.extra_delay||0} phút</td><td>${time(t.ready)}</td></tr>`));
   $('trip-table').querySelectorAll('[data-trip]').forEach(row=>{row.onclick=()=>tripDetail(row.dataset.trip);row.onkeydown=ev=>{if(ev.key==='Enter')row.click();};});
 }
 function renderPriority() {
@@ -100,9 +100,13 @@ function renderPriority() {
 function renderDecisions() {
   $('decision-table').innerHTML=table(['Thời điểm','Bộ giải','Đã quan sát','Chuyến xác nhận','Thời gian giải'],(result?.decisions||[]).map(d=>`<tr><td>${time(d.time)}</td><td>${e(d.status)}${d.fallback?` → ${e(d.fallback)}`:''}</td><td>${d.observed??'—'}</td><td>${d.committed}</td><td>${d.seconds.toFixed(3)} s</td></tr>`));
 }
+function renderIncidents() {
+  const incidents=[...(result?.incidents||[])].sort((a,b)=>a.time-b.time);
+  $('incident-table').innerHTML=table(['Thời điểm','Xe','Sự cố','Slot','Thời gian','Kết thúc'],incidents.map(i=>`<tr><td>${time(i.time)}</td><td>${e(i.bus_id)}</td><td><span class="badge ${i.type==='BREAKDOWN'?'red-badge':'orange-badge'}">${i.type==='BREAKDOWN'?'Hỏng xe':'Trễ khởi hành'}</span></td><td>${i.slot}</td><td>${i.minutes} phút</td><td>${time(i.until)}</td></tr>`));
+}
 function renderComparison() {
   if(!comparison) {$('comparison').innerHTML='<div class="empty">Chưa chạy so sánh</div>';return;}
-  $('comparison').innerHTML=table(['Phương pháp','Thực thi','Được phục vụ','Chờ thêm','Sử dụng ghế','Chạy rỗng','Công bằng Jain','Thời gian tính'],comparison.comparison.map(row=>{const m=row.metrics;const execution=row.fallbacks?.length?(row.fallbacks.includes('FIXED')?'Lịch cố định dự phòng':`CP-SAT + Greedy (${row.fallbacks.length})`):(['fixed','greedy'].includes(row.method)?'—':'CP-SAT');return `<tr><td>${methodNames[row.method]}</td><td>${execution}</td><td>${m.served}/${m.total}</td><td>${m.mean_wait} phút</td><td>${m.utilization}%</td><td>${m.deadhead_minutes} phút</td><td>${m.jain??'—'}</td><td>${m.runtime_seconds.toFixed(2)} s</td></tr>`;}));
+  $('comparison').innerHTML=table(['Phương pháp','Thực thi','Được phục vụ','Chờ thêm','Sử dụng ghế','Chuyến trễ','Hỏng xe','Chạy rỗng','Công bằng Jain','Thời gian tính'],comparison.comparison.map(row=>{const m=row.metrics;const execution=row.fallbacks?.length?(row.fallbacks.includes('FIXED')?'Lịch cố định dự phòng':`CP-SAT + Greedy (${row.fallbacks.length})`):(['fixed','greedy'].includes(row.method)?'—':'CP-SAT');return `<tr><td>${methodNames[row.method]}</td><td>${execution}</td><td>${m.served}/${m.total}</td><td>${m.mean_wait} phút</td><td>${m.utilization}%</td><td>${m.delayed_trips} (${m.observed_delay_rate??0}%)</td><td>${m.breakdowns}</td><td>${m.deadhead_minutes} phút</td><td>${m.jain??'—'}</td><td>${m.runtime_seconds.toFixed(2)} s</td></tr>`;}));
 }
 function show(title,body) {$('dialog-title').textContent=title;$('dialog-body').innerHTML=body;$('detail-dialog').showModal();}
 function detail(label,value) {return `<div class="detail-item"><span>${label}</span><strong>${value}</strong></div>`;}
@@ -121,7 +125,7 @@ function tripDetail(id) {
    }
    seats+='</div>';
  }
- show(`Slot ${t.slot} · ${direction(t.direction)}`,`<div class="detail-grid">${detail('Xe / Tài xế',`${t.bus_id} / ${t.driver_id}`)}${detail('Xác nhận lịch',time(t.committed_at))}${detail('Khởi hành / Đến',`${time(t.departure)} / ${time(t.arrival)}`)}${detail('Sẵn sàng lượt sau',time(t.ready))}${t.reposition?detail('Chạy rỗng',`${t.reposition.origin} → ${t.reposition.destination} · ${time(t.reposition.departure)}–${time(t.reposition.arrival)}`):''}</div><h2>Ghế theo từng chặng</h2><div class="seat-map">${seats}</div>`);
+ show(`Slot ${t.slot} · ${direction(t.direction)}`,`<div class="detail-grid">${detail('Xe / Tài xế',`${t.bus_id} / ${t.driver_id}`)}${detail('Xác nhận lịch',time(t.committed_at))}${detail('Khởi hành / Đến',`${time(t.departure)} / ${time(t.arrival)}`)}${detail('Sẵn sàng lượt sau',time(t.ready))}${detail('Giờ kế hoạch',time(t.scheduled_departure??t.departure))}${detail('Trễ khởi hành',`${t.extra_delay||0} phút`)}${t.reposition?detail('Chạy rỗng',`${t.reposition.origin} → ${t.reposition.destination} · ${time(t.reposition.departure)}–${time(t.reposition.arrival)}`):''}</div><h2>Ghế theo từng chặng</h2><div class="seat-map">${seats}</div>`);
 }
 function addPassenger() {
  show('Thêm yêu cầu mô phỏng',`<form id="passenger-form"><label>Họ tên<input name="name" maxlength="80" value="Hành khách bổ sung" required></label><div class="two-fields"><label>Đối tượng<select name="role">${Object.entries(roleNames).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><label>Chiều<select name="direction"><option value="HCM_TU">HCM → Tân Uyên</option><option value="TU_HCM">Tân Uyên → HCM</option></select></label><label>Slot<select name="slot">${[1,2,3,4,5,6].map(s=>`<option value="${s}">${s} · ${time(420+(s-1)*120)}</option>`).join('')}</select></label><label>Giờ đăng ký<input name="created" type="time" value="06:00" min="05:30" required></label><label>Điểm đón<select name="board"><option value="0">1 · Cơ sở xuất phát</option><option value="1">2 · Điểm giữa</option></select></label><label>Điểm trả<select name="alight"><option value="2">3 · Cơ sở đích</option><option value="1">2 · Điểm giữa</option></select></label></div><label class="check-label"><input type="checkbox" name="long_term"> Lịch dài hạn của giảng viên</label><div class="form-actions"><button class="button primary" type="submit">Thêm và chạy lại</button></div></form>`);
@@ -158,4 +162,4 @@ $('direction-filter').onchange=renderTrips;$('add-passenger').onclick=addPasseng
 $('close-dialog').onclick=()=>$('detail-dialog').close();
 $('detail-dialog').addEventListener('click',event=>{if(event.target===$('detail-dialog')){const r=event.target.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)event.target.close();}});
 $('role-filter').innerHTML+=Object.entries(roleNames).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-init().then(()=>{renderPassengers();renderTrips();renderPriority();renderDecisions();});
+init().then(()=>{renderPassengers();renderTrips();renderPriority();renderDecisions();renderIncidents();});

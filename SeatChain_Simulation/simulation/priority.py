@@ -21,7 +21,7 @@ def allocate(requests, trip, now, config):
     for request in order(requests, config):
         if request["status"] != "WAITING" or request["direction"] != trip["direction"] or request["slot"] != trip["slot"]:
             continue
-        if not eligible(request, trip["departure"], now, config): continue
+        if not eligible(request, trip.get("scheduled_departure", trip["departure"]), now, config): continue
         seat = next((i for i in range(1, trip["capacity"] + 1)
                      if seat_free(trip["bookings"], i, request["board"], request["alight"])), None)
         if seat is None: continue

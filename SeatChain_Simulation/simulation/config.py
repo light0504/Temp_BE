@@ -11,6 +11,8 @@ DEFAULTS = {
     "horizon_minutes": 240, "freeze_minutes": 30, "step_minutes": 15,
     "solver_seconds": 0.6, "buffer_percent": 15, "fairness_weight": 12,
     "stability_weight": 5, "trip_cost": 15, "deadhead_cost": 20,
+    "delay_rate_percent": 0, "breakdown_rate_percent": 0,
+    "delay_minutes_max": 15, "repair_minutes": 60,
     "weights": {"LECTURER": 3, "STAFF": 3, "PRIORITY_STUDENT": 2, "STUDENT": 1},
     "opening_minutes": {"LECTURER": 120, "STAFF": 120, "PRIORITY_STUDENT": 60, "STUDENT": 30},
     "manual_requests": [],
@@ -36,8 +38,13 @@ def validate(raw):
               "horizon_minutes": (60, 840), "freeze_minutes": (0, 120),
               "step_minutes": (5, 30), "buffer_percent": (0, 100),
               "fairness_weight": (0, 100), "stability_weight": (0, 100),
-              "trip_cost": (0, 200), "deadhead_cost": (0, 200)}
+              "trip_cost": (0, 200), "deadhead_cost": (0, 200),
+              "delay_minutes_max": (1, 120), "repair_minutes": (1, 240)}
     for k, (lo, hi) in bounds.items(): c[k] = integer(c[k], k, lo, hi)
+    for k in ("delay_rate_percent", "breakdown_rate_percent"):
+        v = c[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 100:
+            raise ValueError(f"{k}: tỷ lệ phải từ 0 đến 100%.")
     if not 1 <= c["buses_hcm"] + c["buses_tu"] <= 6:
         raise ValueError("Tổng số xe phải từ 1 đến 6.")
     if c["horizon_minutes"] < c["freeze_minutes"]:

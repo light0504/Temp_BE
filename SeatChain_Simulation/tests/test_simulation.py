@@ -95,4 +95,68 @@ class SolverTests(unittest.TestCase):
         second=build(validate({'method':'rolling'}))[0]
         self.assertEqual(first,second)
 
+class DisruptionTests(unittest.TestCase):
+    def config(self, **changes):
+        return dict(DEFAULTS, **dict(method='fixed', demand=3, buses_hcm=1, buses_tu=0,
+                    seats=2, solver_seconds=.15, horizon_minutes=120, **changes))
+
+    def test_zero_rates_preserve_scheduled_times(self):
+        result=run(self.config())
+        self.assertEqual(result['incidents'],[])
+        self.assertEqual(result['metrics']['delayed_trips'],0)
+        self.assertEqual(result['metrics']['breakdowns'],0)
+        self.assertTrue(all(t['departure']==t['scheduled_departure'] for t in result['trips']))
+
+    def test_all_trips_delayed_and_pickups_follow_actual_departure(self):
+        result=run(self.config(delay_rate_percent=100))
+        self.assertGreater(len(result['trips']),0)
+        self.assertEqual(result['metrics']['observed_delay_rate'],100)
+        for t in result['trips']:
+            self.assertTrue(1 <= t['extra_delay'] <= 15)
+            self.assertEqual(t['departure']-t['scheduled_departure'],t['extra_delay'])
+            self.assertEqual(t['arrival']-t['scheduled_arrival'],t['extra_delay'])
+            for booking in t['bookings']:
+                r=next(r for r in result['requests'] if r['id']==booking['request_id'])
+                self.assertEqual(r['pickup'],t['departure']+r['board']*30)
+        self.assertTrue(any(b['state']=='DELAYED' for f in result['frames'] for b in f['buses']) or all(t['extra_delay']<15 for t in result['trips']))
+
+    def test_all_breakdowns_block_vehicle_and_create_no_tickets(self):
+        result=run(self.config(breakdown_rate_percent=100))
+        self.assertEqual(result['trips'],[])
+        self.assertEqual(result['metrics']['served'],0)
+        self.assertGreater(result['metrics']['breakdowns'],0)
+        self.assertEqual(result['metrics']['observed_breakdown_rate'],100)
+        self.assertTrue(any(b['state']=='BROKEN' for f in result['frames'] for b in f['buses']))
+        events=result['incidents']
+        for a,b in zip(events,events[1:]): self.assertGreaterEqual(b['time'],a['until'])
+
+    def test_incidents_reproducible_without_changing_demand(self):
+        c=self.config(delay_rate_percent=75,breakdown_rate_percent=25)
+        a,b=run(c),run(c)
+        self.assertEqual(a['incidents'],b['incidents'])
+        from simulation.scenarios import build
+        self.assertEqual(build(validate(c))[0],build(validate(self.config()))[0])
+
+    def test_all_methods_remain_valid_with_long_delays_and_repairs(self):
+        for method in ('fixed','once','greedy','rolling'):
+            with self.subTest(method=method):
+                c=self.config(); c.update(method=method,delay_rate_percent=100,delay_minutes_max=120,
+                                         breakdown_rate_percent=35,repair_minutes=150)
+                self.assertTrue(run(c)['audit']['valid'])
+
+    def test_delay_does_not_shift_booking_opening(self):
+        c=deepcopy(DEFAULTS); c['opening_minutes']={r:0 for r in c['weights']}
+        t=trip(); t.update(scheduled_departure=420,departure=435)
+        rows=[passenger('P')]
+        self.assertEqual(allocate(rows,t,420,c),['P'])
+        self.assertEqual(rows[0]['pickup'],435)
+
+    def test_rates_and_durations_are_validated(self):
+        for key in ('delay_rate_percent','breakdown_rate_percent'):
+            self.assertEqual(validate({key:12.5})[key],12.5)
+            for value in (-1,101,float('nan'),float('inf'),True,'25'):
+                with self.subTest(key=key,value=value),self.assertRaises(ValueError): validate({key:value})
+        for key in ('delay_minutes_max','repair_minutes'):
+            with self.assertRaises(ValueError): validate({key:0})
+
 if __name__=='__main__': unittest.main()

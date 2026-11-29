@@ -27,6 +27,8 @@ def main():
         for method in ['fixed', 'once', 'greedy', 'rolling']:
             data = run(dict(config, seed=seed, method=method))
             row = {'seed':seed, 'scenario':config['scenario'], 'method':method, **{k:v for k,v in data['metrics'].items() if k != 'groups'}}
+            row.update(delay_rate_percent=config['delay_rate_percent'], breakdown_rate_percent=config['breakdown_rate_percent'],
+                       delay_minutes_max=config['delay_minutes_max'], repair_duration_minutes=config['repair_minutes'])
             row['fallback_count'] = sum(bool(d.get('fallback')) for d in data['decisions'])
             row['solver_statuses'] = ','.join(sorted({d['status'] for d in data['decisions']}))
             for group in data['metrics']['groups']: row[group['role']+'_rate'] = group['rate']

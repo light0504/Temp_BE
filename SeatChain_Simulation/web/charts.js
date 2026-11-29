@@ -5,7 +5,7 @@ export function routeMap(frame, data) {
   for (const [campus,x,title] of [['HCM',15,'FU HCM'],['TU',730,'FU Tân Uyên']]) {
     svg+=`<rect x="${x}" y="35" width="175" height="175" rx="13" fill="#f8fafc" stroke="#e7edf2"/><rect x="${x+16}" y="51" width="27" height="27" rx="7" fill="#e9eef4"/><path d="M${x+22} 70v-9h15v9m-18 0h21" stroke="#52718d" fill="none"/><text x="${x+53}" y="69" font-size="20" font-weight="600" fill="#24425b">${title}</text><text x="${x+16}" y="101" font-size="16" fill="#8a98a5">${counts(campus)} xe sẵn sàng</text>`;
     const parked = frame.buses.filter(b=>b.location===campus);
-    parked.forEach((b,i)=>{const rx=x+16+(i%2)*74,ry=115+Math.floor(i/2)*26;svg+=`<rect x="${rx}" y="${ry}" width="68" height="22" rx="5" fill="${b.state==='READY'?'#e9eff5':'#eef0f2'}"/><text x="${rx+34}" y="${ry+15}" text-anchor="middle" font-size="14" fill="${b.state==='READY'?'#26445e':'#8b96a1'}">${e(b.id)}</text>`});
+    parked.forEach((b,i)=>{const rx=x+16+(i%2)*74,ry=115+Math.floor(i/2)*26;const fill=b.state==='BROKEN'?'#fce8e6':b.state==='DELAYED'?'#fff0db':b.state==='READY'?'#e9eff5':'#eef0f2';const ink=b.state==='BROKEN'?'#ba3b35':b.state==='DELAYED'?'#b7791a':b.state==='READY'?'#26445e':'#8b96a1';const state={READY:'Sẵn sàng',TURNAROUND:'Quay đầu',BROKEN:'Đang sửa',DELAYED:'Trễ khởi hành'}[b.state]||b.state;svg+=`<g><title>${e(b.id)} · ${state}${b.ready?' · '+time(b.ready):''}</title><rect x="${rx}" y="${ry}" width="68" height="22" rx="5" fill="${fill}"/><text x="${rx+34}" y="${ry+15}" text-anchor="middle" font-size="14" fill="${ink}">${e(b.id)}</text></g>`});
     svg+='';
   }
   const moving=frame.buses.filter(b=>['MOVING','REPOSITION'].includes(b.state));
