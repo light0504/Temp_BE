@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import vn.fbus.academic.AcademicCalendarService.TripTime;
 
 public final class Contracts {
     private Contracts() {}
@@ -13,7 +14,7 @@ public final class Contracts {
     public record Refresh(@NotBlank @Size(max=200) String refreshToken) {}
     public record NewStop(@NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,60}") String stopCode,
                           @NotBlank @Size(max=150) String name, @NotBlank @Size(max=300) String address) {}
-    public record RoutePoint(@NotNull @Positive Long stopId, @NotNull @Min(0) @Max(1440) Integer offsetMinutes) {}
+    public record RoutePoint(@NotNull @Positive Long stopId, @Min(0) @Max(1440) Integer offsetMinutes) {}
     public record NewRoute(@NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,60}") String routeCode,
                            @NotBlank @Size(max=150) String name,
                            @NotNull @Size(min=2,max=30) List<@NotNull @Valid RoutePoint> stops) {}
@@ -29,20 +30,23 @@ public final class Contracts {
         Long semesterId();
         BookingOpening bookingOpening();
         BookingOpeningLead bookingOpeningLead();
+        List<TripTime> slotTimings();
     }
     public record NewTrip(@NotNull @Positive Long routeId, @Positive Long vehicleId,
                           @NotNull LocalDate date, @NotNull @Min(1) @Max(6) Integer slot,
                           @Size(max=30) String vehicle, @Min(1) @Max(100) Integer capacity,
                           @Positive Long driverId, @Size(max=150) String driver,
                           @Valid BookingOpening bookingOpening,
-                          @Valid BookingOpeningLead bookingOpeningLead, @Positive Long semesterId) implements TripBooking {}
+                          @Valid BookingOpeningLead bookingOpeningLead, @Positive Long semesterId,
+                          @Valid @Size(max=2) List<@NotNull TripTime> slotTimings) implements TripBooking {}
     public record BatchTrips(@NotNull @Positive Long routeId, @Positive Long vehicleId,
                              @NotNull @Size(min=1,max=90) List<@NotNull LocalDate> dates,
                              @NotNull @Min(1) @Max(6) Integer slot,
                              @Size(max=30) String vehicle, @Min(1) @Max(100) Integer capacity,
                              @Positive Long driverId, @Size(max=150) String driver,
                              @Valid BookingOpening bookingOpening,
-                          @Valid BookingOpeningLead bookingOpeningLead, @Positive Long semesterId) implements TripBooking {}
+                          @Valid BookingOpeningLead bookingOpeningLead, @Positive Long semesterId,
+                          @Valid @Size(max=2) List<@NotNull TripTime> slotTimings) implements TripBooking {}
     public record VehicleInput(@NotBlank @Size(max=30) String licensePlate,
                                @NotNull @Min(1) @Max(100) Integer capacity,
                                @NotNull @Positive Long driverId,

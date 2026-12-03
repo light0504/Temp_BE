@@ -36,23 +36,28 @@ public class TransportService {
     @Transactional
     public RouteView createRoute(Contracts.NewRoute input) {
         var seen = new HashSet<Long>(); int previous = -1;
+        boolean automatic=input.stops().stream().allMatch(p->p.offsetMinutes()==null);
+        require(automatic||input.stops().stream().allMatch(p->p.offsetMinutes()!=null),400,"Thời gian điểm dừng không đầy đủ.");
         for (var point : input.stops()) {
             require(seen.add(point.stopId()),400,"Mỗi điểm dừng chỉ xuất hiện một lần trong tuyến.");
-            require(point.offsetMinutes() > previous,400,"Thời gian đến phải tăng theo thứ tự điểm dừng.");
+            if(!automatic)require(point.offsetMinutes() > previous,400,"Thời gian đến phải tăng theo thứ tự điểm dừng.");
             require(jdbc.queryForObject("SELECT COUNT(*) FROM stop WHERE id=?",Integer.class,point.stopId()) == 1,400,"Điểm dừng không tồn tại.");
-            previous = point.offsetMinutes();
+            if(!automatic)previous = point.offsetMinutes();
         }
-        require(input.stops().getFirst().offsetMinutes()==0,400,"Điểm đầu phải có thời gian 0 phút.");
+        if(!automatic)require(input.stops().getFirst().offsetMinutes()==0,400,"Điểm đầu phải có thời gian 0 phút.");
         long id = db.insert("INSERT INTO route(code,name) VALUES (?,?)",input.routeCode().trim().toUpperCase(Locale.ROOT),input.name().trim());
         for (int i=0; i<input.stops().size(); i++) {
             var point = input.stops().get(i);
-            jdbc.update("INSERT INTO route_stop(route_id,stop_id,position,offset_minutes) VALUES (?,?,?,?)",id,point.stopId(),i,point.offsetMinutes());
+            int offset=automatic?i*60/(input.stops().size()-1):point.offsetMinutes();
+            jdbc.update("INSERT INTO route_stop(route_id,stop_id,position,offset_minutes) VALUES (?,?,?,?)",id,point.stopId(),i,offset);
         }
         return repository.route(id);
     }
     @Transactional
     public TripView createTrip(Contracts.NewTrip input) {
         jdbc.queryForList("SELECT name FROM operation_lock WHERE name='trip-schedule' FOR UPDATE");
+        var semester=semesters.resolve(input.semesterId(),input.date(),input.date());
+        academic.saveTripTimings(semester.semesterId(),input.slot(),input.slotTimings());
         return insertTrip(repository.route(input.routeId()),vehicles.resolve(input),input.date(),input.slot(),input.bookingOpening(),input.bookingOpeningLead(),input.semesterId());
     }
     @Transactional
@@ -60,7 +65,8 @@ public class TransportService {
         require(new HashSet<>(input.dates()).size()==input.dates().size(),400,"Danh sách ngày bị trùng.");
         jdbc.queryForList("SELECT name FROM operation_lock WHERE name='trip-schedule' FOR UPDATE");
         var route=repository.route(input.routeId()); var vehicle=vehicles.resolve(input);
-        semesters.resolve(input.semesterId(),Collections.min(input.dates()),Collections.max(input.dates()));
+        var semester=semesters.resolve(input.semesterId(),Collections.min(input.dates()),Collections.max(input.dates()));
+        academic.saveTripTimings(semester.semesterId(),input.slot(),input.slotTimings());
         var created=new ArrayList<TripView>();
         for (var date : input.dates().stream().sorted().toList()) created.add(insertTrip(route,vehicle,date,input.slot(),input.bookingOpening(),input.bookingOpeningLead(),input.semesterId()));
         return created;
@@ -71,7 +77,7 @@ public class TransportService {
         var departure = timing.departureAt();
         require(departure.isAfter(LocalDateTime.now(clock)),400,"Giờ khởi hành phải ở tương lai: "+date+".");
         var opening = BookingOpeningService.resolve(absoluteOpening, lead, departure);
-        var arrival = departure.plusMinutes(route.stops().getLast().offsetMinutes());
+        var arrival = timing.arrivalAt();
         var params=new ArrayList<Object>(); params.add(vehicle.licensePlate());
         String sql="SELECT COUNT(*) FROM trip WHERE (UPPER(REPLACE(vehicle,' ',''))=?";
         if (vehicle.vehicleId()!=null) { sql+=" OR vehicle_id=?"; params.add(vehicle.vehicleId()); }
@@ -88,7 +94,7 @@ public class TransportService {
         jdbc.update("UPDATE trip SET slot_label=?,class_starts_at=?,class_ends_at=? WHERE id=?",timing.slotLabel(),timing.classStartsAt(),timing.classEndsAt(),id);
         for (int i=0; i<route.stops().size(); i++) {
             var point=route.stops().get(i);
-            jdbc.update("INSERT INTO trip_stop(trip_id,stop_id,position,arrival_at) VALUES (?,?,?,?)",id,point.stopId(),i,departure.plusMinutes(point.offsetMinutes()));
+            jdbc.update("INSERT INTO trip_stop(trip_id,stop_id,position,arrival_at) VALUES (?,?,?,?)",id,point.stopId(),i,AcademicCalendarService.stopTime(timing,point.offsetMinutes(),route.stops().getLast().offsetMinutes()));
         }
         for (String seatCode : BusSeatLayout.codes(vehicle.capacity())) jdbc.update("INSERT INTO seat(trip_id,code) VALUES (?,?)",id,seatCode);
         events.publishEvent(new TripCreated(id));
